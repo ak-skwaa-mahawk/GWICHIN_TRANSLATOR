@@ -1,0 +1,15 @@
+    query += """
+        ORDER BY (
+            (CASE WHEN instr(COALESCE(audit_flags, ''), 'replacement_char') > 0 THEN 10 ELSE 0 END) +
+            (CASE WHEN instr(COALESCE(audit_flags, ''), 'stacked_combining_marks') > 0 THEN 6 ELSE 0 END) +
+            (CASE WHEN instr(COALESCE(audit_flags, ''), 'digit_inside_word') > 0 THEN 5 ELSE 0 END) +
+            (CASE WHEN instr(COALESCE(audit_flags, ''), 'barred_l_substitution') > 0 THEN 4 ELSE 0 END) +
+            (CASE WHEN instr(COALESCE(audit_flags, ''), 'dropped_ogonek_hook') > 0 THEN 4 ELSE 0 END) +
+            (CASE WHEN instr(COALESCE(audit_flags, ''), 'uncomposed_diacritic') > 0 THEN 3 ELSE 0 END) +
+            (CASE WHEN instr(COALESCE(audit_flags, ''), 'ascii_or_acute_apostrophe') > 0 THEN 2 ELSE 0 END)
+        ) DESC,
+        source_doc,
+        page_num,
+        id
+        LIMIT ?
+    """
