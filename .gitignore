@@ -1,0 +1,18 @@
+# Local PDFs & archival scans
+*.pdf
+
+# Generated SQLite DB, WAL/SHM journals, and audit outputs
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+audit_queue.csv
+audit_pages/
+
+# Python / editor noise
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
