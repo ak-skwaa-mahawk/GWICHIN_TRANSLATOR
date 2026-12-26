@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 """
-constitution_gate.py — Single Application-Layer Compliance Gate
+constitution_gate.py — Single Application-Layer Compliance Gate (with FPT/ISST Telemetry)
+Repository: https://github.com
+
 Enforces:
   1. Mandatory provenance (source_doc / citation + dialect/orthography coordinates)
   2. Closed state transitions (quarantined -> audited -> rejected)
   3. Explicit lattice version declaration (v1.0_athabaskan_11slot)
-  4. Real-time orthographic/dialect projection without mutating verified canonical rows
+  4. Automatic d=3 Z_3 person-coordinate & ISST coherence telemetry logging via fpt_bridge.py
+     (Note: Passing the ISST mathematical gate provides an audit priority signal,
+      but human audit promotion is still strictly required before status='audited'.)
 """
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional
+from typing import Dict, Optional, Tuple
 from zoneinfo import ZoneInfo
+import json
 import sqlite3
 
-from slot_engine import VerbSlotVector, VhitzeeGwichinEngine, ingest_vectors
+from fpt_bridge import compute_isst_coherence
+from slot_engine import VerbSlotVector, ingest_vectors
 
 AK_TZ = ZoneInfo("America/Anchorage")
 VALID_STATES = {"quarantined", "audited", "rejected"}
@@ -43,6 +49,7 @@ class ConstitutionGate:
         self.conn = conn
         self.lattice_version = lattice_version
         self._verify_lattice_exists()
+        self._has_fpt_columns = self._check_fpt_telemetry_columns()
 
     def _verify_lattice_exists(self) -> None:
         row = self.conn.execute(
@@ -52,10 +59,23 @@ class ConstitutionGate:
         if not row:
             raise ConstitutionViolation(f"Unknown lattice version: {self.lattice_version}")
 
-    def propose_vector(self, vector: VerbSlotVector, actor: str = "active_generator") -> int:
+    def _check_fpt_telemetry_columns(self) -> bool:
+        cols = {
+            row[1]
+            for row in self.conn.execute("PRAGMA table_info(constitution_audit_log)").fetchall()
+        }
+        return {"z3_actor", "z3_target", "isst_intensity", "isst_gate_pass", "telemetry_json"}.issubset(cols)
+
+    def propose_vector(
+        self, vector: VerbSlotVector, actor: str = "active_generator"
+    ) -> Tuple[int, Dict]:
         """
-        Routes any newly generated or ingested VerbSlotVector through the compliance gate.
-        Forces audit_status='quarantined' for active proposals so nothing skips human audit.
+        Routes any newly generated or ingested VerbSlotVector through the compliance gate:
+          1. Validates mandatory provenance & core S11 stem.
+          2. Computes d=3 Z_3 coordinates and ISST coherence telemetry via fpt_bridge.
+          3. Forces audit_status='quarantined' so nothing skips human audit.
+          4. Records full telemetry in constitution_audit_log.
+        Returns (vector_id, fpt_report).
         """
         if not vector.source_citation or not vector.source_citation.strip():
             raise ConstitutionViolation("Provenance is mandatory: source_citation cannot be empty.")
@@ -64,10 +84,21 @@ class ConstitutionGate:
         if not vector.s11_stem or not vector.s11_stem.strip():
             raise ConstitutionViolation("Morphological path requires a non-empty S11 core stem.")
 
-        # Active proposals always land in quarantine first
+        fpt_report = compute_isst_coherence(vector)
+        gate_info = fpt_report["isst_gate"]
+        z3_info = fpt_report["z3_coordinates"]
+
+        # Constitutional Invariant: Active proposals ALWAYS land in quarantine first
         vector.audit_status = "quarantined"
         ids = ingest_vectors(self.conn, [vector])
         vec_id = ids[0]
+
+        gate_tag = "ISST_PASS" if gate_info["gate_pass"] else "ISST_HOLD"
+        reason = (
+            f"Ingested under {self.lattice_version} | {gate_tag} "
+            f"(S={gate_info['intensity_S']}, Z3={z3_info['actor_z3']}->{z3_info['target_z3']}) | "
+            f"source={vector.source_citation}"
+        )
 
         self._log_transition(
             target_table="verb_slot_vectors",
@@ -75,9 +106,10 @@ class ConstitutionGate:
             old_status=None,
             new_status="quarantined",
             actor=actor,
-            reason=f"Ingested under {self.lattice_version} | source={vector.source_citation}",
+            reason=reason,
+            fpt_report=fpt_report,
         )
-        return vec_id
+        return vec_id, fpt_report
 
     def add_projection(self, proposal: ProjectionProposal, actor: str = "community_contributor") -> int:
         """
@@ -157,14 +189,41 @@ class ConstitutionGate:
         new_status: str,
         actor: str,
         reason: str,
+        fpt_report: Optional[Dict] = None,
     ) -> None:
         now_ak = datetime.now(AK_TZ).isoformat()
         with self.conn:
-            self.conn.execute(
-                """
-                INSERT INTO constitution_audit_log (
-                    target_table, target_id, old_status, new_status, actor, reason, recorded_at_ak
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (target_table, target_id, old_status, new_status, actor, reason, now_ak),
-            )
+            if self._has_fpt_columns and fpt_report is not None:
+                z3 = fpt_report["z3_coordinates"]
+                isst = fpt_report["isst_gate"]
+                self.conn.execute(
+                    """
+                    INSERT INTO constitution_audit_log (
+                        target_table, target_id, old_status, new_status, actor, reason, recorded_at_ak,
+                        z3_actor, z3_target, isst_intensity, isst_gate_pass, telemetry_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        target_table,
+                        target_id,
+                        old_status,
+                        new_status,
+                        actor,
+                        reason,
+                        now_ak,
+                        z3["actor_z3"],
+                        z3["target_z3"],
+                        isst["intensity_S"],
+                        1 if isst["gate_pass"] else 0,
+                        json.dumps(fpt_report, ensure_ascii=False),
+                    ),
+                )
+            else:
+                self.conn.execute(
+                    """
+                    INSERT INTO constitution_audit_log (
+                        target_table, target_id, old_status, new_status, actor, reason, recorded_at_ak
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (target_table, target_id, old_status, new_status, actor, reason, now_ak),
+                )
