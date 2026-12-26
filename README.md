@@ -1,3 +1,5 @@
+
+
 GWICHIN_TRANSLATOR
 
 Provenance-first lexical database and 11-slot mathematical morphology engine for Dinjii Zhuh K'yaa (Western Alaskan Gwich'in — Circle / Yukon Flats dialect).
