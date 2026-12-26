@@ -1,3 +1,74 @@
+# ==============================================================================
+# GWICHIN_TRANSLATOR .gitignore
+# Protects Indigenous Data Sovereignty (STEWARDSHIP.md) & local runtime state
+# ==============================================================================
+
+# 1. Local SQLite Databases & WAL/Journal Artifacts
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+*.db-wal
+*.db-shm
+
+# 2. Archival Audio Recordings (UAF ANLA / GSCI / Elder Oral Histories)
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.aac
+audio/
+recordings/
+
+# 3. Dictionary PDFs, Raw Scans & Page-Level Visual Audit Images
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.tiff
+*.tif
+audit_pages/
+raw_sources/
+private_archives/
+
+# 4. Bulk Lexical Exports & Unaudited Scratch Dumps
+*.jsonl
+*.tsv
+*.xlsx
+scratch/
+exports/
+!audit_queue.csv
+
+# 5. Python Bytecode, Virtual Environments & Test Caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 6. OS, Editor & Termux Temp Files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+.env
+.env.*
+
+
 # Local PDFs & archival scans
 *.pdf
 
